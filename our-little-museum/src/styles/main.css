@@ -67,10 +67,41 @@ input:focus-visible {
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.8);
 }
 
+.title .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.title .back {
+  position: relative;
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  pointer-events: auto;
+}
+
 .title h1 {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: clamp(18px, 5vw, 26px);
   font-weight: 400;
+}
+
+.title .subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-style: italic;
+  color: #e8cf9c;
+  overflow-wrap: anywhere;
+}
+
+.title .back::after {
+  content: '';
+  position: absolute;
+  inset: -5px -3px;
 }
 
 .hint {

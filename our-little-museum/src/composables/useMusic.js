@@ -1,7 +1,7 @@
 // One music player for the whole app. It lives outside the components, so
 // re-rendering, opening panels or remounting never restarts the song.
 import { reactive } from 'vue'
-import { loadSetting, saveSetting, loadFile, saveFile, deleteFile } from '../utils/storage.js'
+import * as api from '../utils/api.js'
 
 const DEFAULT_TRACK = {
   url: `${import.meta.env.BASE_URL}music/asta-sekin.mp3`,
@@ -9,25 +9,44 @@ const DEFAULT_TRACK = {
   artist: 'Sevara Nazarxon va Shohruh'
 }
 const TYPES = ['audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/wave', 'audio/vnd.wave']
-const MAX_FILE = 100 * 1024 * 1024
+const MAX_FILE = 25 * 1024 * 1024 // the server's limit too
 export const ACCEPT = '.mp3,.wav,audio/mpeg,audio/wav'
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-function createPlayer() {
+// The volume is each visitor's own, remembered per museum on this device.
+function createPlayer(code, { music, key }) {
+  const volumeKey = `olm-volume:${code}`
+  const loadVolume = () => {
+    try {
+      const value = Number(localStorage.getItem(volumeKey))
+      return localStorage.getItem(volumeKey) === null || Number.isNaN(value) ? 0.6 : Math.min(1, Math.max(0, value))
+    } catch {
+      return 0.6
+    }
+  }
+  const saveVolume = (value) => {
+    try {
+      localStorage.setItem(volumeKey, String(value))
+    } catch {
+      // Private browsing: the volume is simply not remembered.
+    }
+  }
   const state = reactive({
     playing: false,
     blocked: false, // the browser refused to start: offer a button
     missing: false, // the track file cannot be loaded
-    volume: loadSetting('volume', 0.6),
+    volume: loadVolume(),
+    busy: false, // a song is being sent to the server
     title: DEFAULT_TRACK.title,
     artist: DEFAULT_TRACK.artist,
     custom: false,
     error: ''
   })
   const audio = new Audio()
+  audio.crossOrigin = 'anonymous' // the song may come from Supabase Storage; Web Audio stays silent without CORS
   audio.loop = true
-  audio.preload = 'auto'
+  audio.preload = 'metadata' // the song is fetched when it starts, not on every visit (mobile data)
   let context = null
   let gain = null
   let objectUrl = null
@@ -101,30 +120,38 @@ function createPlayer() {
     state.volume = value
     if (gain) gain.gain.value = value
     else audio.volume = value
-    saveSetting('volume', value)
+    saveVolume(value)
   }
 
-  function useTrack(url, custom, name) {
+  // Lock screen and notification controls on phones show the song and offer play / pause.
+  function publishMedia() {
+    try {
+      if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
+      navigator.mediaSession.metadata = new MediaMetadata({ title: state.title, artist: state.artist, album: 'SEN UCHUN MUZEY' })
+      navigator.mediaSession.setActionHandler('play', () => play())
+      navigator.mediaSession.setActionHandler('pause', () => pause())
+    } catch {
+      // Not supported by this browser: the player works without it.
+    }
+  }
+
+  function useTrack(url, custom, name, local = false) {
     if (objectUrl) URL.revokeObjectURL(objectUrl)
-    objectUrl = custom ? url : null
+    objectUrl = local ? url : null
     audio.src = url
     Object.assign(state, {
       custom,
       title: custom ? name.replace(/\.(mp3|wav)$/i, '') : DEFAULT_TRACK.title,
-      artist: custom ? 'Qurilmadagi fayl' : DEFAULT_TRACK.artist,
+      artist: custom ? 'Muzey egasi tanlagan musiqa' : DEFAULT_TRACK.artist,
       missing: false,
       error: ''
     })
+    publishMedia()
   }
 
+  // Every visitor hears the song the museum's owner chose, or the default one.
   async function load() {
-    let saved = null
-    try {
-      saved = await Promise.race([loadFile('music'), wait(1500)])
-    } catch {
-      // Storage unavailable: use the default track.
-    }
-    if (saved) useTrack(URL.createObjectURL(saved.blob), true, saved.name)
+    if (music?.url) useTrack(music.url, true, music.name)
     else useTrack(DEFAULT_TRACK.url, false)
   }
   const init = () => (ready ??= load())
@@ -132,6 +159,7 @@ function createPlayer() {
   function canPlay(url) {
     return new Promise((resolve) => {
       const probe = new Audio()
+      probe.crossOrigin = 'anonymous'
       probe.preload = 'metadata'
       probe.onloadedmetadata = () => resolve(true)
       probe.onerror = () => resolve(false)
@@ -146,31 +174,41 @@ function createPlayer() {
       return
     }
     if (file.size > MAX_FILE) {
-      state.error = 'Fayl juda katta (100 MB dan oshmasin).'
+      state.error = 'Fayl juda katta (25 MB dan oshmasin).'
       return
     }
+    if (state.busy) return
     const url = URL.createObjectURL(file)
-    if (!(await canPlay(url))) {
-      URL.revokeObjectURL(url)
+    const playable = await canPlay(url)
+    URL.revokeObjectURL(url)
+    if (!playable) {
       state.error = "Bu faylni musiqa sifatida ijro etib bo'lmaydi."
       return
     }
-    useTrack(url, true, file.name)
-    await play()
+    // The song goes to the server first, so that every visitor hears it.
+    state.busy = true
+    state.error = ''
     try {
-      await saveFile('music', { blob: file, name: file.name })
-    } catch {
-      state.error = "Hozir ijro etilmoqda, ammo qurilmaga saqlab bo'lmadi."
+      const saved = await api.uploadMusic(code, key, file)
+      useTrack(saved.url, true, saved.name)
+    } catch (error) {
+      state.error = error.message
+      return
+    } finally {
+      state.busy = false
     }
+    await play()
   }
 
   async function restoreDefault() {
-    useTrack(DEFAULT_TRACK.url, false)
+    state.error = ''
     try {
-      await deleteFile('music')
-    } catch {
-      state.error = "Saqlangan faylni o'chirib bo'lmadi."
+      await api.deleteMusic(code, key)
+    } catch (error) {
+      state.error = error.message
+      return
     }
+    useTrack(DEFAULT_TRACK.url, false)
     await play()
   }
 
@@ -182,6 +220,15 @@ function createPlayer() {
 
   function destroy() {
     document.removeEventListener('visibilitychange', onVisibility)
+    try {
+      if ('mediaSession' in navigator) {
+        navigator.mediaSession.metadata = null
+        navigator.mediaSession.setActionHandler('play', null)
+        navigator.mediaSession.setActionHandler('pause', null)
+      }
+    } catch {
+      // Nothing to clean up.
+    }
     audio.pause()
     if (objectUrl) URL.revokeObjectURL(objectUrl)
     context?.close()
@@ -190,8 +237,26 @@ function createPlayer() {
   return { state, init, play, pause, setVolume, replace, restoreDefault, destroy }
 }
 
+// One player at a time: the one of the museum that is open. Each museum has its own
+// volume and its own chosen song.
 let player = null
-export const useMusic = () => (player ??= createPlayer())
+let playerFor = null
+/** `options`: { music: { url, name } | null, key: the owner's key, or '' for visitors }. */
+export function useMusic(code, options = {}) {
+  if (player && playerFor !== code) releaseMusic()
+  if (!player) {
+    player = createPlayer(code, options)
+    playerFor = code
+  }
+  return player
+}
+
+/** Stops the music and frees the player, e.g. when leaving a museum. */
+export function releaseMusic() {
+  player?.destroy()
+  player = null
+  playerFor = null
+}
 
 // During development, replace the player cleanly when this file is edited.
-import.meta.hot?.dispose(() => player?.destroy())
+import.meta.hot?.dispose(releaseMusic)

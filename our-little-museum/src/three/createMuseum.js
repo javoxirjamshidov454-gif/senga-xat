@@ -12,9 +12,12 @@ const clamp = THREE.MathUtils.clamp
 export function createMuseum(container, { pictures, getInput, onNear }) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })
   const deviceRatio = window.devicePixelRatio || 1
-  renderer.setPixelRatio(Math.min(deviceRatio, LEVELS[0].pixelRatio))
+  // Phones start one step lighter, so the first seconds are already smooth; the governor adjusts from there.
+  const phone = window.matchMedia?.('(pointer: coarse)').matches ?? false
+  const startLevel = phone ? 1 : 0
+  renderer.setPixelRatio(Math.min(deviceRatio, LEVELS[startLevel].pixelRatio))
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.type = phone ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap
   renderer.toneMapping = THREE.ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.05
   container.appendChild(renderer.domElement)
@@ -34,14 +37,14 @@ export function createMuseum(container, { pictures, getInput, onNear }) {
   // One shadow-casting light that follows the panda: crisp shadows, low cost.
   const sun = new THREE.DirectionalLight(0xffe6c2, 1.3)
   sun.castShadow = true
-  sun.shadow.mapSize.setScalar(LEVELS[0].shadows)
+  sun.shadow.mapSize.setScalar(LEVELS[startLevel].shadows)
   Object.assign(sun.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 24 })
   sun.shadow.bias = -0.0005
   sun.shadow.normalBias = 0.03
   scene.add(sun, sun.target)
 
   const animateRoom = createRoom(scene)
-  const { spots, setPictures } = createFrames(scene)
+  const { spots, setPictures, dispose: stopLoading } = createFrames(scene)
   setPictures(pictures)
   const panda = createPanda()
   scene.add(panda.object)
@@ -72,7 +75,7 @@ export function createMuseum(container, { pictures, getInput, onNear }) {
     return t * t * (3 - 2 * t)
   }
   let paused = false
-  const govern = createGovernor()
+  const govern = createGovernor(startLevel)
 
   function applyQuality({ pixelRatio, shadows }) {
     renderer.setPixelRatio(Math.min(deviceRatio, pixelRatio))
@@ -185,6 +188,7 @@ export function createMuseum(container, { pictures, getInput, onNear }) {
     },
     dispose() {
       renderer.setAnimationLoop(null)
+      stopLoading()
       document.removeEventListener('visibilitychange', onVisibility)
       observer.disconnect()
       scene.traverse((object) => {

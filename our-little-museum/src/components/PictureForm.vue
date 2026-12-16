@@ -214,6 +214,7 @@ h3 {
   display: block;
   max-width: 100%;
   max-height: 40vh;
+  max-height: 40dvh;
 }
 figcaption strong,
 figcaption em {

@@ -2,7 +2,10 @@
 import { ref } from 'vue'
 import { ACCEPT } from '../composables/useMusic.js'
 
-defineProps({ music: { type: Object, required: true } })
+defineProps({
+  music: { type: Object, required: true },
+  editable: { type: Boolean, default: false } // only the museum's owner may change the song
+})
 const emit = defineEmits(['play', 'pause', 'volume', 'replace', 'restore'])
 
 const open = ref(false)
@@ -61,8 +64,12 @@ function pick(event) {
       </label>
 
       <div class="row">
-        <button class="pill" @click="picker.click()">Boshqa musiqa (MP3, WAV)</button>
-        <button v-if="music.custom" class="pill" @click="emit('restore')">Asl musiqa</button>
+        <template v-if="editable">
+          <button class="pill" :disabled="music.busy" @click="picker.click()">
+            {{ music.busy ? 'Yuklanmoqda…' : 'Boshqa musiqa (MP3, WAV)' }}
+          </button>
+          <button v-if="music.custom" class="pill" :disabled="music.busy" @click="emit('restore')">Asl musiqa</button>
+        </template>
       </div>
       <p v-if="music.error" class="error" role="alert">{{ music.error }}</p>
       <input ref="picker" type="file" :accept="ACCEPT" hidden @change="pick" />
@@ -191,7 +198,7 @@ function pick(event) {
 }
 .pill {
   flex: 1 1 auto;
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 14px;
   border-radius: 999px;
   font-size: 13px;

@@ -1,9 +1,11 @@
 <script setup>
 defineProps({
   welcome: { type: Object, required: true },
+  title: { type: String, default: 'SEN UCHUN MUZEY' },
+  author: { type: String, default: '' },
   ready: { type: Boolean, default: false }
 })
-defineEmits(['enter'])
+defineEmits(['enter', 'exit'])
 
 // Fixed pseudo-random positions for the floating specks of light.
 const motes = Array.from({ length: 18 }, (_, i) => ({
@@ -19,9 +21,13 @@ const motes = Array.from({ length: 18 }, (_, i) => ({
     <div class="light" aria-hidden="true"></div>
     <span v-for="(style, i) in motes" :key="i" class="mote" :style="style" aria-hidden="true"></span>
 
+    <button class="back" @click="$emit('exit')">‹ Muzeylar</button>
+
     <div class="content">
       <p class="eyebrow rise" style="--d: 0.2s">Xush kelibsiz</p>
-      <h1 class="rise" style="--d: 0.5s">Our Little Museum</h1>
+      <h1 class="rise" style="--d: 0.5s">{{ title }}</h1>
+      <p v-if="welcome.subtitle" class="subtitle rise" style="--d: 0.6s">{{ welcome.subtitle }}</p>
+      <p v-if="author" class="author rise" style="--d: 0.7s">Muallif: {{ author }}</p>
       <p class="message rise" style="--d: 0.9s">{{ welcome.message }}</p>
       <div class="divider rise" style="--d: 1.2s" aria-hidden="true"><i></i></div>
       <blockquote class="rise" style="--d: 1.5s">“{{ welcome.quote }}”</blockquote>
@@ -29,6 +35,7 @@ const motes = Array.from({ length: 18 }, (_, i) => ({
       <button class="rise" style="--d: 2.6s" :disabled="!ready" @click="$emit('enter')">
         Muzeyga kirish
       </button>
+      <p class="brand rise" style="--d: 2.9s">SEN UCHUN MUZEY</p>
     </div>
   </section>
 </template>
@@ -82,10 +89,34 @@ const motes = Array.from({ length: 18 }, (_, i) => ({
 }
 h1 {
   margin: 10px 0 0;
+  overflow-wrap: anywhere;
   font-size: clamp(34px, 9.5vw, 58px);
   font-weight: 400;
   line-height: 1.12;
   text-shadow: 0 0 40px rgba(255, 205, 130, 0.35);
+}
+.subtitle {
+  margin: 8px 0 0;
+  font-size: clamp(15px, 4vw, 18px);
+  font-style: italic;
+  color: #e8cf9c;
+  overflow-wrap: anywhere;
+}
+.brand {
+  margin: 34px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.42em;
+  text-indent: 0.42em;
+  text-transform: uppercase;
+  color: #d8b46a;
+  opacity: 0.7;
+}
+.author {
+  margin: 8px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: #e8cf9c;
+  overflow-wrap: anywhere;
 }
 .message {
   margin: 14px 0 0;
@@ -139,6 +170,26 @@ button {
   color: #241a12;
   box-shadow: 0 10px 34px rgba(216, 180, 106, 0.32);
 }
+button.back {
+  position: fixed;
+  top: calc(14px + env(safe-area-inset-top));
+  left: calc(14px + env(safe-area-inset-left));
+  z-index: 1;
+  min-height: 38px;
+  margin: 0;
+  padding: 0 14px;
+  font-size: 13px;
+  letter-spacing: 0;
+  color: #f6eee2;
+  background: rgba(27, 21, 18, 0.6);
+  border: 1px solid rgba(232, 200, 140, 0.4);
+  box-shadow: none;
+}
+button.back::after {
+  content: '';
+  position: absolute;
+  inset: -4px -4px;
+}
 button:disabled {
   cursor: wait;
   filter: saturate(0.4);
@@ -182,6 +233,13 @@ button:disabled {
 .cinema-leave-to .content {
   opacity: 0;
   transform: scale(1.12);
+}
+
+/* Phones draw fewer specks of light, which keeps the opening smooth. */
+@media (pointer: coarse) {
+  .mote:nth-of-type(n + 9) {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

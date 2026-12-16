@@ -1,7 +1,9 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import PictureForm from './PictureForm.vue'
+import MuseumQr from './MuseumQr.vue'
 import { LIMITS } from '../utils/content.js'
+import { copyText } from '../utils/clipboard.js'
 import { slotName } from '../three/slots.js'
 import { paintingUrl } from '../three/textures.js'
 
@@ -9,9 +11,15 @@ const props = defineProps({
   gallery: { type: Object, required: true }, // the useGallery() object
   pictures: { type: Array, required: true },
   welcome: { type: Object, required: true },
+  museumName: { type: String, default: '' },
+  shareUrl: { type: String, default: '' }, // the museum's public link
+  editUrl: { type: String, default: '' }, // the secret link that gives the right to edit
+  access: { type: Object, default: () => ({}) }, // { rotate(), recovery() } for the author
   startId: { type: String, default: null }
 })
 const emit = defineEmits(['close'])
+const copied = ref('')
+const reveal = ref(false) // the edit link is hidden until asked for
 
 const target = ref(props.startId) // null = list, 'new' = add, otherwise a picture id
 const editing = computed(() => props.pictures.find((p) => p.id === target.value) ?? null)
@@ -20,6 +28,7 @@ const status = ref('')
 const busy = ref(false)
 
 const welcomeFields = [
+  ['subtitle', 'Ostki sarlavha (nomning ostida)'],
   ['message', 'Salomlashuv matni'],
   ['quote', 'Asosiy iqtibos'],
   ['subquote', 'Qisqa iqtibos']
@@ -40,6 +49,20 @@ async function run(action, success) {
   busy.value = false
 }
 
+function saveAuthor(event) {
+  run(() => props.gallery.setAuthor(event.target.value), 'Muallif ismi saqlandi.')
+}
+function rotate() {
+  const ok = window.confirm(
+    "Tahrirlash tokeni almashtirilsinmi?\nEski tahrirlash havolalari darhol ishlamay qoladi. Boshqa qurilmalar uchun yangi havolani qayta yuborasiz."
+  )
+  if (ok) run(() => props.access.rotate(), 'Token almashtirildi.')
+}
+function newRecovery() {
+  const ok = window.confirm('Yangi tiklash kodi yaratilsinmi? Eski kod ishlamay qoladi.')
+  if (ok) run(() => props.access.recovery(), 'Yangi tiklash kodi yaratildi.')
+}
+
 function destroy(picture) {
   if (window.confirm(`“${picture.title}” surati o'chirilsinmi?`)) {
     run(() => props.gallery.deletePicture(picture.id), "Surat o'chirildi.")
@@ -56,6 +79,16 @@ function reset() {
   if (window.confirm("Qo'shgan suratlaringiz va barcha o'zgarishlar o'chadi. Davom etilsinmi?")) {
     run(() => props.gallery.reset(), 'Asl holiga qaytarildi.')
   }
+}
+function rename(event) {
+  const value = event.target.value.trim()
+  if (value) run(() => props.gallery.rename(value), 'Nom saqlandi.')
+  else event.target.value = props.museumName // a museum always has a name
+}
+async function copy(which, text) {
+  if (!(await copyText(text))) window.prompt('Nusxalang:', text)
+  copied.value = which
+  setTimeout(() => copied.value === which && (copied.value = ''), 2000)
 }
 function onKey(event) {
   if (event.key !== 'Escape') return
@@ -96,7 +129,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         <p v-if="!pictures.length">Muzeyda hozircha surat yo'q.</p>
         <ul>
           <li v-for="picture in pictures" :key="picture.id">
-            <img :src="thumbs[picture.id]" alt="" />
+            <img :src="thumbs[picture.id]" alt="" loading="lazy" decoding="async" />
             <div>
               <strong>{{ picture.title || 'Nomsiz' }}</strong>
               <small>{{ slotName(picture.slot) }}{{ picture.sample ? ' · namuna' : '' }}</small>
@@ -109,11 +142,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </ul>
 
         <details>
-          <summary>Kirish ekrani matnlari</summary>
+          <summary>Muzey nomi va kirish ekrani matnlari</summary>
+          <label>
+            Muzey nomi
+            <input type="text" :maxlength="LIMITS.name" :value="museumName" @change="rename" />
+          </label>
+          <label>
+            Muallif ismi
+            <input type="text" :maxlength="LIMITS.name" :value="gallery.author.value" @change="saveAuthor" />
+          </label>
           <label v-for="[field, label] in welcomeFields" :key="field">
             {{ label }}
             <textarea
-              rows="3"
+              :rows="field === 'subtitle' ? 2 : 3"
               :maxlength="LIMITS[field]"
               :value="welcome[field]"
               @input="gallery.updateWelcome(field, $event.target.value)"
@@ -122,11 +163,50 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         </details>
 
         <details>
-          <summary>Zaxira nusxa va ulashish</summary>
+          <summary>Havola va tahrirlash huquqi</summary>
           <p class="note">
-            Suratlar faqat shu qurilmaning brauzerida saqlanadi. Brauzer ma'lumotlari tozalansa,
-            ular o'chadi, shuning uchun zaxira nusxa oling. Hamma ko'rishi uchun yuklab olingan
-            faylni loyihadagi <code>src/data/content.json</code> o'rniga qo'ying.
+            Bu muzeyning noyob havolasi. Uni ochgan hamma aynan shu muzeyni ko'radi, lekin
+            o'zgartira olmaydi.
+          </p>
+          <MuseumQr :url="shareUrl" :name="museumName" />
+          <template v-if="editUrl">
+            <p class="note">
+              <strong class="warn">Maxfiy tahrirlash havolasi (token).</strong> Uni ochgan brauzer
+              muzeyni tahrirlay oladi. Boshqa qurilmada tahrirlash uchun o'zingizga yuboring, begonalarga
+              bermang. Ochiq havolada va QR-kodda token yo'q.
+            </p>
+            <label>
+              Tahrirlash havolasi
+              <input
+                :type="reveal ? 'text' : 'password'"
+                readonly
+                autocomplete="off"
+                :value="editUrl"
+                @focus="$event.target.select()"
+              />
+            </label>
+            <div class="actions">
+              <button @click="reveal = !reveal">{{ reveal ? 'Yashirish' : "Ko'rsatish" }}</button>
+              <button @click="copy('edit', editUrl)">
+                {{ copied === 'edit' ? 'Nusxalandi ✓' : 'Nusxalash' }}
+              </button>
+            </div>
+            <p class="note">
+              Havola oshkor bo'lib qolgan bo'lsa, tokenni almashtiring. Telefon yo'qolsa, tiklash kodi
+              bilan muzeyni qaytarib olasiz.
+            </p>
+            <div class="actions">
+              <button class="danger" :disabled="busy" @click="rotate">Tokenni almashtirish</button>
+              <button :disabled="busy" @click="newRecovery">Yangi tiklash kodi</button>
+            </div>
+          </template>
+        </details>
+
+        <details>
+          <summary>Zaxira nusxa</summary>
+          <p class="note">
+            Muzey serverda saqlanadi. Baribir zaxira nusxa olib qo'ysangiz, uni "Fayldan yuklash" orqali
+            istalgan muzeyga qayta tiklash mumkin.
           </p>
           <div class="actions">
             <button :disabled="busy" @click="run(gallery.exportFile, 'Fayl tayyorlandi.')">
@@ -227,6 +307,10 @@ summary {
 }
 code {
   overflow-wrap: anywhere;
+}
+.warn {
+  display: inline;
+  color: #ffd9a0;
 }
 .status {
   color: #e8cf9c;

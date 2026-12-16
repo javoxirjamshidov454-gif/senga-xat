@@ -188,23 +188,91 @@ export function blank() {
   })
 }
 
-/** Loads a photo at a phone-friendly size. Extreme panoramas are centre-cropped. */
-export function loadPhoto(url, onLoad) {
-  const image = new Image()
-  image.onload = () => {
-    const aspect = Math.min(1.9, Math.max(0.6, image.width / image.height))
-    const width = Math.round(aspect >= 1 ? 768 : 768 * aspect)
-    const height = Math.round(width / aspect)
-    const texture = canvasTexture(width, height, (g) => {
-      const scale = Math.max(width / image.width, height / image.height)
-      const dw = image.width * scale
-      const dh = image.height * scale
-      g.drawImage(image, (width - dw) / 2, (height - dh) / 2, dw, dh)
-    })
-    onLoad(texture, aspect)
+const PHOTO_SIDE = 768
+
+/** The texture's size for a photo: long side 768, proportions kept within 0.6 to 1.9. */
+function textureSize(imageWidth, imageHeight) {
+  const aspect = Math.min(1.9, Math.max(0.6, imageWidth / imageHeight))
+  const width = Math.round(aspect >= 1 ? PHOTO_SIDE : PHOTO_SIDE * aspect)
+  return { aspect, width, height: Math.round(width / aspect) }
+}
+
+/** Opens a picture. Where the browser can, it is decoded straight to a small size, which saves a phone's memory. */
+async function openPicture(url) {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const response = await fetch(url, { mode: 'cors' })
+      if (!response.ok) throw new Error(String(response.status))
+      const blob = await response.blob()
+      const probe = await createImageBitmap(blob)
+      const { width, height } = probe
+      probe.close()
+      const { width: tw, height: th } = textureSize(width, height)
+      // Decode at the size the texture needs (never larger than the photo itself).
+      const scale = Math.min(1, Math.max(tw / width, th / height))
+      const small = { resizeWidth: Math.max(1, Math.round(width * scale)) }
+      const bitmap = await createImageBitmap(blob, { ...small, resizeQuality: 'medium' })
+      return { source: bitmap, width: bitmap.width, height: bitmap.height, close: () => bitmap.close() }
+    } catch {
+      // Fall through to the plain image below.
+    }
   }
-  image.onerror = () => console.warn('Photo could not be loaded')
-  image.src = url
+  return new Promise((resolve, reject) => {
+    const image = new Image()
+    image.crossOrigin = 'anonymous' // photos may live on another origin (Supabase Storage); WebGL needs CORS
+    image.onload = () => resolve({ source: image, width: image.width, height: image.height, close() {} })
+    image.onerror = () => reject(new Error('Photo could not be loaded'))
+    image.src = url
+  })
+}
+
+/** A photo as a texture of a phone-friendly size. Extreme panoramas are centre-cropped. */
+async function photoTexture(url) {
+  const picture = await openPicture(url)
+  const { aspect, width, height } = textureSize(picture.width, picture.height)
+  const texture = canvasTexture(width, height, (g) => {
+    const scale = Math.max(width / picture.width, height / picture.height)
+    const dw = picture.width * scale
+    const dh = picture.height * scale
+    g.imageSmoothingQuality = 'high'
+    g.drawImage(picture.source, (width - dw) / 2, (height - dh) / 2, dw, dh)
+  })
+  picture.close()
+  texture.anisotropy = 2
+  return { texture, aspect }
+}
+
+/**
+ * Loads a museum's photos a few at a time, so a phone is not decoding twenty pictures at once.
+ * Stops quietly when the museum is closed.
+ */
+export function createPhotoLoader(limit = 3) {
+  const waiting = []
+  let running = 0
+  let closed = false
+  function next() {
+    while (!closed && running < limit && waiting.length) {
+      const { url, onLoad } = waiting.shift()
+      running++
+      photoTexture(url)
+        .then(({ texture, aspect }) => (closed ? texture.dispose() : onLoad(texture, aspect)))
+        .catch((error) => console.warn(error.message))
+        .finally(() => {
+          running--
+          next()
+        })
+    }
+  }
+  return {
+    load(url, onLoad) {
+      waiting.push({ url, onLoad })
+      next()
+    },
+    close() {
+      closed = true
+      waiting.length = 0
+    }
+  }
 }
 
 const paintingUrls = new Map()

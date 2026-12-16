@@ -11,7 +11,8 @@ export function useBackButton(isOpen, close) {
   watch(isOpen, (open) => {
     if (open && !pushed) {
       pushed = true
-      history.pushState({ panel: true }, '')
+      // Keeps the router's own state, so Vue Router does not mistake this step for a page change.
+      history.pushState({ ...history.state, panel: true }, '')
     } else if (!open && pushed) {
       pushed = false
       history.back()

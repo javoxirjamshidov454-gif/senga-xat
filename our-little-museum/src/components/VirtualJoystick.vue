@@ -131,4 +131,12 @@ onBeforeUnmount(() => {
     display: block;
   }
 }
+
+/* A phone held sideways has little height: give the thumb a taller, narrower area. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .zone {
+    width: 42%;
+    height: 62%;
+  }
+}
 </style>

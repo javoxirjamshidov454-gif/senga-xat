@@ -55,10 +55,16 @@ p {
   margin-top: 8px;
 }
 button {
+  position: relative;
   min-height: 36px;
   padding: 0 12px;
   border-radius: 999px;
   font-size: 13px;
+}
+button::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
 }
 .rise-enter-active,
 .rise-leave-active {

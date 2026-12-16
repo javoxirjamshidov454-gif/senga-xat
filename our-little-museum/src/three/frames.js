@@ -14,6 +14,7 @@ function fit(aspect) {
 }
 
 export function createFrames(scene) {
+  const loader = textures.createPhotoLoader()
   const wash = new THREE.MeshBasicMaterial({
     map: textures.lightWash(),
     transparent: true,
@@ -110,7 +111,7 @@ export function createFrames(scene) {
     }
     frame.aspect ??= 4 / 3
     paint(frame.picture.material, textures.blank())
-    textures.loadPhoto(url, (texture, aspect) => {
+    loader.load(url, (texture, aspect) => {
       // The picture may have been replaced while this one was loading.
       if (frame.shown.url !== url) return texture.dispose()
       paint(frame.picture.material, texture)
@@ -148,5 +149,5 @@ export function createFrames(scene) {
     })
   }
 
-  return { spots: frames, setPictures }
+  return { spots: frames, setPictures, dispose: () => loader.close() }
 }
